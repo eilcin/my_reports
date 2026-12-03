@@ -71,7 +71,7 @@
       if (!lb) return json({ date, league_id: lg, matches_total: 0, standings_available: false, leagues_without_standings: 0, count: 0, matches: [] });
       const a = byLeague(lb, lg);
       const ps = (d && d.leader_picks_summary) || {};
-      return json({ date, league_id: lg, matches_total: lb.length, standings_available: true, leagues_without_standings: 0, count: a.length, matches: a, picks_summary: ps.day || null, picks_summary_all: ps.all || null });
+      return json({ date, league_id: lg, matches_total: lb.length, standings_available: true, leagues_without_standings: 0, count: a.length, matches: a, picks_summary: ps.day || null, picks_summary_all: ps.all || null, bottom_summary: ps.bottom_day || null, bottom_summary_all: ps.bottom_all || null });
     }
     if (p === "/api/prediction-performance") return json(perf(d, date, lg));
     return json({ detail: "Bu uç noktası statik sürümde yok." }, 404);
@@ -1788,8 +1788,7 @@
         </div>`;
     }
 
-    function lbPickHtml(m) {
-      const p = m.pick;
+    function lbTrackHtml(p, label, verb) {
       if (!p) return "";
       const odd = p.odds ? `<span class="font-bold text-slate-200">@${Number(p.odds).toFixed(2)}</span>` : `<span class="text-slate-500">oran yok</span>`;
       let status = `<span class="rounded-full border border-slate-600 bg-slate-800/60 px-2 py-0.5 text-[10px] font-bold text-slate-300">⏳ Beklemede</span>`;
@@ -1800,21 +1799,32 @@
       }
       const score = (p.home_score !== null && p.home_score !== undefined)
         ? `<span class="text-slate-400">Skor ${p.home_score}-${p.away_score}</span>` : "";
-      return `<div class="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2 text-[11px]">
-        <span class="text-slate-500">Takip:</span>
-        <span class="font-semibold text-slate-200">${escapeHtml(p.team)} kazanır</span> ${odd} ${status} ${score}
+      return `<div class="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2 text-[11px]">
+        <span class="text-slate-500">${label}:</span>
+        <span class="font-semibold text-slate-200">${escapeHtml(p.team)} ${verb}</span> ${odd} ${status} ${score}
       </div>`;
     }
 
+    function lbPickHtml(m) {
+      const html = lbTrackHtml(m.pick, "Takip", "kazanır") + lbTrackHtml(m.bottom_pick, "Takip", "kaybeder");
+      return html ? `<div class="mt-1">${html}</div>` : "";
+    }
+
     function lbSummaryHtml(data) {
-      const rows = [["Bu gün", data.picks_summary], ["Toplam", data.picks_summary_all]];
-      const parts = rows.filter(([, x]) => x && x.total > 0).map(([label, x]) => {
-        const hit = x.hit_rate_pct === null ? "—" : `%${x.hit_rate_pct}`;
-        const roi = x.roi_pct === null || x.roi_pct === undefined ? "" : ` · ROI %${x.roi_pct}`;
-        return `<div class="flex items-center justify-between gap-2"><span class="text-slate-500">${label}</span><span class="text-slate-300">${x.won} ✅ / ${x.lost} ❌ / ${x.pending} ⏳ · isabet ${hit}${roi}</span></div>`;
-      });
-      if (!parts.length) return "";
-      return `<div class="space-y-1 rounded-xl border border-violet-700/30 bg-violet-500/5 px-3 py-2 text-[11px]"><p class="font-bold text-violet-300">🎯 "Lider kazanır" takibi (Bet365 maç sonucu oranı)</p>${parts.join("")}</div>`;
+      const block = (title, d, a, extra) => {
+        const rows = [["Bu gün", d], ["Toplam", a]].filter(([, x]) => x && x.total > 0).map(([label, x]) => {
+          const hit = x.hit_rate_pct === null ? "—" : `%${x.hit_rate_pct}`;
+          const roi = x.roi_pct === null || x.roi_pct === undefined ? "" : ` · ROI %${x.roi_pct}`;
+          const nw = (extra && x.not_win_pct !== null && x.not_win_pct !== undefined)
+            ? ` · kazanamadı %${x.not_win_pct} (ber. ${x.draws})` : "";
+          return `<div class="flex items-center justify-between gap-2"><span class="text-slate-500">${label}</span><span class="text-right text-slate-300">${x.won} ✅ / ${x.lost} ❌ / ${x.pending} ⏳ · isabet ${hit}${roi}${nw}</span></div>`;
+        });
+        return rows.length ? `<p class="mt-1 font-bold text-violet-300">${title}</p>${rows.join("")}` : "";
+      };
+      const html = block('🎯 "Lider kazanır" takibi (Bet365 maç sonucu oranı)', data.picks_summary, data.picks_summary_all, false) +
+        block('🎯 "Sonuncu kaybeder" takibi (rakibin galibiyet oranı)', data.bottom_summary, data.bottom_summary_all, true);
+      if (!html) return "";
+      return `<div class="space-y-1 rounded-xl border border-violet-700/30 bg-violet-500/5 px-3 py-2 text-[11px]">${html}</div>`;
     }
 
     function renderLeaderBottomCard(m) {
@@ -1861,7 +1871,7 @@
           return;
         }
         container.innerHTML = lbSummaryHtml(data) + data.matches.map(renderLeaderBottomCard).join("") +
-          `<p class="px-1 text-[11px] text-slate-600">Sıralama, analiz anındaki puan durumudur. Takip yalnızca lider vs sonuncu ve lider maçlarında "lider kazanır" sonucunu kaydeder; bahis önerisi değildir.</p>` + note;
+          `<p class="px-1 text-[11px] text-slate-600">Sıralama, analiz anındaki puan durumudur. Takip: lider maçlarında "lider kazanır", sonuncu maçlarında "sonuncu kaybeder" (beraberlik = kaybetti) sonucu kaydedilir; bahis önerisi değildir.</p>` + note;
       } catch (err) {
         container.innerHTML = `<div class="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-center text-sm text-rose-300">Lider/sonuncu maçları yüklenirken hata oluştu: ${escapeHtml(err.message)}</div>`;
       }
