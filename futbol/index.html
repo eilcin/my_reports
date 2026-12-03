@@ -66,6 +66,12 @@
     if (p === "/api/first-half-candidates") { const a = list("first_half"); return json({ date, league_id: lg, count: a.length, candidates: a }); }
     if (p === "/api/over25-candidates") { const a = list("over25"); return json({ date, league_id: lg, count: a.length, candidates: a }); }
     if (p === "/api/btts-candidates") { const a = list("btts"); return json({ date, league_id: lg, count: a.length, candidates: a }); }
+    if (p === "/api/leader-bottom-matches") {
+      const lb = d && d.leader_bottom;
+      if (!lb) return json({ date, league_id: lg, matches_total: 0, standings_available: false, leagues_without_standings: 0, count: 0, matches: [] });
+      const a = byLeague(lb, lg);
+      return json({ date, league_id: lg, matches_total: lb.length, standings_available: true, leagues_without_standings: 0, count: a.length, matches: a });
+    }
     if (p === "/api/prediction-performance") return json(perf(d, date, lg));
     return json({ detail: "Bu uç noktası statik sürümde yok." }, 404);
   };
@@ -1042,6 +1048,16 @@
         </div>
         <div id="bttsContainer" class="space-y-3"></div>
       </div>
+
+      <!-- Lider & Sonuncu Maçları: bilgi amaçlı (bahis önerisi DEĞİL). Geçmiş
+           puan durumu alınamadığı için backtest edilemez. -->
+      <div class="mt-6">
+        <div class="mb-2 flex items-center gap-2">
+          <p class="text-xs font-bold uppercase tracking-wide text-slate-500">🏆 Lider &amp; Sonuncu Maçları</p>
+          <span class="rounded-full border border-violet-700/50 bg-violet-500/10 px-2 py-0.5 text-[10px] font-semibold text-violet-400">Bilgi amaçlı</span>
+        </div>
+        <div id="leaderBottomContainer" class="space-y-3"></div>
+      </div>
     </div>
 
     <!-- Sekme 2: Backtest & Algoritma Başarısı (varsayılan gizli) -->
@@ -1735,11 +1751,97 @@
       recBorder: "border-emerald-500/30", recBg: "bg-emerald-500/10", recText: "text-emerald-300",
     }, "btts");
 
+    // ---------------------------------------------------------------
+    // Lider & Sonuncu Maçları (bilgi amaçlı -- /api/leader-bottom-matches)
+    // ---------------------------------------------------------------
+
+    function lbFormHtml(form) {
+      return (form || []).map((r) => {
+        const cls = r === "W" ? "text-emerald-400" : r === "L" ? "text-rose-400" : "text-slate-400";
+        const letter = r === "W" ? "G" : r === "L" ? "M" : "B";
+        return `<span class="font-bold ${cls}">${letter}</span>`;
+      }).join(" ");
+    }
+
+    function lbSideHtml(name, s, alignRight) {
+      const align = alignRight ? "text-right" : "text-left";
+      let roleChip = "";
+      if (s && s.role === "lider") {
+        roleChip = `<span class="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-300">👑 Lider</span>`;
+      } else if (s && s.role === "sonuncu") {
+        roleChip = `<span class="rounded-full border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold text-rose-300">⚠️ Sonuncu</span>`;
+      }
+      let info = `<span class="text-slate-600">Puan durumu yok</span>`;
+      if (s) {
+        const gd = s.goals_diff === null || s.goals_diff === undefined
+          ? "" : ` · AV ${s.goals_diff > 0 ? "+" : ""}${s.goals_diff}`;
+        const grp = s.group_name ? `<span class="text-slate-600">${escapeHtml(s.group_name)} · </span>` : "";
+        info = `${grp}#${s.rank}/${s.group_size} · ${s.points} puan · ${s.played} maç${gd}`;
+      }
+      return `
+        <div class="min-w-0 flex-1 ${align}">
+          <p class="truncate text-sm font-semibold text-slate-100">${escapeHtml(name)}</p>
+          <div class="mt-1 ${alignRight ? "flex justify-end" : ""}">${roleChip}</div>
+          <p class="mt-1 text-[11px] text-slate-400">${info}</p>
+          <p class="mt-0.5 text-[11px] tracking-wider">${s ? lbFormHtml(s.form) : ""}</p>
+        </div>`;
+    }
+
+    function renderLeaderBottomCard(m) {
+      const hot = m.tag === "lider_vs_sonuncu";
+      const cardCls = hot ? "border-violet-500/50 bg-violet-950/20" : "border-slate-800 bg-slate-900/60";
+      return `
+        <article class="rounded-2xl border ${cardCls} p-4">
+          <div class="flex items-center justify-between gap-2">
+            <p class="truncate text-[11px] font-semibold text-violet-400/90">${escapeHtml(m.league_name)}</p>
+            <span class="shrink-0 text-[11px] text-slate-500">${escapeHtml(m.kickoff_time)}</span>
+          </div>
+          <div class="mt-2"><span class="inline-flex items-center rounded-full border border-violet-500/40 bg-violet-500/10 px-2.5 py-1 text-xs font-bold text-violet-300">${escapeHtml(m.tag_label)}</span></div>
+          <div class="mt-3 flex items-start gap-3">
+            ${lbSideHtml(m.home_team_name, m.home, false)}
+            <span class="pt-1 text-xs text-slate-600">vs</span>
+            ${lbSideHtml(m.away_team_name, m.away, true)}
+          </div>
+        </article>`;
+    }
+
+    async function fetchLeaderBottomMatches() {
+      const container = document.getElementById("leaderBottomContainer");
+      if (!container) return;
+      container.innerHTML = `<div class="animate-pulse rounded-2xl border border-slate-800 bg-slate-900/40 p-4"><div class="h-3 w-24 rounded bg-slate-800"></div><div class="mt-3 h-6 w-40 rounded-full bg-slate-800"></div></div>`;
+      try {
+        const url = `/api/leader-bottom-matches?date=${encodeURIComponent(state.date)}&league_id=${encodeURIComponent(state.leagueId)}`;
+        const res = await fetch(url);
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(errBody.detail || `HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        let note = "";
+        if (data.matches_total > 0 && !data.standings_available) {
+          container.innerHTML = `<div class="rounded-2xl border border-slate-800 bg-slate-900/40 px-4 py-8 text-center"><p class="text-sm text-slate-500">Bu tarih için puan durumu henüz çekilmedi. Analiz Et'e basınca otomatik çekilir.</p></div>`;
+          return;
+        }
+        if (data.leagues_without_standings > 0) {
+          note = `<p class="px-1 text-[11px] text-slate-600">${data.leagues_without_standings} ligin puan durumu henüz çekilmedi (Analiz Et ile tamamlanır).</p>`;
+        }
+        if (!data.matches || data.matches.length === 0) {
+          container.innerHTML = `<div class="rounded-2xl border border-slate-800 bg-slate-900/40 px-4 py-8 text-center"><p class="text-sm text-slate-500">Bu tarihte lider veya sonuncu takımların maçı bulunamadı.</p></div>${note}`;
+          return;
+        }
+        container.innerHTML = data.matches.map(renderLeaderBottomCard).join("") +
+          `<p class="px-1 text-[11px] text-slate-600">Sıralama puan durumunun en son çekildiği günkü hâlidir. Bilgi amaçlıdır, bahis önerisi değildir.</p>` + note;
+      } catch (err) {
+        container.innerHTML = `<div class="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-center text-sm text-rose-300">Lider/sonuncu maçları yüklenirken hata oluştu: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
     function refreshAllViews() {
       fetchReports();
       fetchFirstHalfCandidates();
       over25Section.fetchCandidates();
       bttsSection.fetchCandidates();
+      fetchLeaderBottomMatches();
       fetchPredictionPerformance();
     }
 
