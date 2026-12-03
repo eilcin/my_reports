@@ -2,8 +2,8 @@
   "name": "Günlük Futbol Analiz ve Bahis Önerisi",
   "short_name": "Futbol Analiz",
   "description": "AI destekli günlük form uyumsuzluğu ve value bet analiz paneli",
-  "start_url": "./",
-  "scope": "./",
+  "start_url": "/my_reports/futbol/",
+  "scope": "/my_reports/futbol/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#020617",
@@ -11,28 +11,29 @@
   "lang": "tr",
   "icons": [
     {
-      "src": "/static/icons/icon-192.png",
+      "src": "/my_reports/futbol/static/icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/static/icons/icon-192.png",
+      "src": "/my_reports/futbol/static/icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/static/icons/icon-512.png",
+      "src": "/my_reports/futbol/static/icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/static/icons/icon-512.png",
+      "src": "/my_reports/futbol/static/icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "id": "/my_reports/futbol/"
 }
