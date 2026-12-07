@@ -66,6 +66,11 @@
     if (p === "/api/first-half-candidates") { const a = list("first_half"); return json({ date, league_id: lg, count: a.length, candidates: a }); }
     if (p === "/api/over25-candidates") { const a = list("over25"); return json({ date, league_id: lg, count: a.length, candidates: a }); }
     if (p === "/api/btts-candidates") { const a = list("btts"); return json({ date, league_id: lg, count: a.length, candidates: a }); }
+    if (p === "/api/soccervista-picks") {
+      const sv = (d && d.soccervista) || [];
+      const ss = (d && d.soccervista_summary) || {};
+      return json({ date, count: sv.length, picks: sv, summary: ss.day || null, summary_all: ss.all || null });
+    }
     if (p === "/api/leader-bottom-matches") {
       const lb = d && d.leader_bottom;
       if (!lb) return json({ date, league_id: lg, matches_total: 0, standings_available: false, leagues_without_standings: 0, count: 0, matches: [] });
@@ -1059,6 +1064,15 @@
         </div>
         <div id="leaderBottomContainer" class="space-y-3"></div>
       </div>
+
+      <!-- SoccerVista "Bet of the day": DIŞ kaynak seçimleri + kazandı/kaybetti istatistiği (bilgi amaçlı). -->
+      <div class="mt-6">
+        <div class="mb-2 flex items-center gap-2">
+          <p class="text-xs font-bold uppercase tracking-wide text-slate-500">🌍 SoccerVista Bet of the Day</p>
+          <span class="rounded-full border border-sky-700/50 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-400">Dış kaynak</span>
+        </div>
+        <div id="soccervistaContainer" class="space-y-3"></div>
+      </div>
     </div>
 
     <!-- Sekme 2: Backtest & Algoritma Başarısı (varsayılan gizli) -->
@@ -1877,12 +1891,60 @@
       }
     }
 
+    function svSummaryHtml(data) {
+      const line = (label, x) => {
+        if (!x || !x.total) return "";
+        const hit = x.hit_rate_pct === null ? "—" : `%${x.hit_rate_pct}`;
+        const roi = x.roi_pct === null || x.roi_pct === undefined ? "" : ` · ROI %${x.roi_pct}`;
+        const imp = x.avg_implied_pct ? ` · oranın ima ettiği %${x.avg_implied_pct}` : "";
+        return `<div class="flex items-center justify-between gap-2"><span class="text-slate-500">${label}</span><span class="text-right text-slate-300">${x.won} ✅ / ${x.lost} ❌ / ${x.pending} ⏳ · isabet ${hit}${roi}${imp}</span></div>`;
+      };
+      const html = line("Bu gün", data.summary) + line("Toplam", data.summary_all);
+      return html ? `<div class="space-y-1 rounded-xl border border-sky-700/30 bg-sky-500/5 px-3 py-2 text-[11px]"><p class="font-bold text-sky-300">📊 SoccerVista seçimi kazanır (beraberlik = kaybetti)</p>${html}</div>` : "";
+    }
+
+    function renderSoccervistaCard(p) {
+      const sideHome = p.pick_side === "home", sideAway = p.pick_side === "away";
+      const team = (name, active) => `<span class="${active ? "font-bold text-sky-300" : "text-slate-300"}">${escapeHtml(name)}</span>`;
+      let status = `<span class="rounded-full border border-slate-600 bg-slate-800/60 px-2 py-0.5 text-[10px] font-bold text-slate-300">⏳ Beklemede</span>`;
+      if (p.status === "kazandi") status = `<span class="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-300">✅ Kazandı</span>`;
+      else if (p.status === "kaybetti") status = `<span class="rounded-full border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold text-rose-300">❌ Kaybetti</span>`;
+      const score = (p.home_score !== null && p.home_score !== undefined) ? `<span class="text-slate-400">Skor ${p.home_score}-${p.away_score}</span>` : "";
+      const odd = p.odds ? `<span class="font-bold text-slate-200">@${Number(p.odds).toFixed(2)}</span>` : "";
+      return `<article class="rounded-2xl border border-slate-800 bg-slate-900/60 p-3">
+        <p class="text-[10px] font-semibold uppercase tracking-wide text-slate-500">${escapeHtml(p.league || "")}</p>
+        <p class="mt-1 text-sm">${team(p.home_team, sideHome)} <span class="text-slate-600">-</span> ${team(p.away_team, sideAway)}</p>
+        <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+          <span class="text-slate-500">Seçim:</span><span class="font-semibold text-slate-200">${escapeHtml(p.pick_team || p.pick_code)} kazanır</span>
+          <span class="text-slate-500">(${p.rating}/10)</span> ${odd} ${status} ${score}
+        </div></article>`;
+    }
+
+    async function fetchSoccervistaPicks() {
+      const container = document.getElementById("soccervistaContainer");
+      if (!container) return;
+      try {
+        const res = await fetch(`/api/soccervista-picks?date=${encodeURIComponent(state.date)}&auto_fetch=true`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (!data.count) {
+          container.innerHTML = `<p class="px-1 text-xs text-slate-600">Bu tarih için SoccerVista seçimi kaydı yok. Analiz çalıştığında seçimler toplanır.</p>` + svSummaryHtml(data);
+          return;
+        }
+        container.innerHTML = svSummaryHtml(data) + data.picks.map(renderSoccervistaCard).join("") +
+          `<p class="px-1 text-[11px] text-slate-600">Dış kaynak (soccervista.com). Maç, UTC başlangıç gününe göre gruplanır. Bahis önerisi değildir.</p>`;
+      } catch (err) {
+        container.innerHTML = `<p class="px-1 text-xs text-slate-600">SoccerVista verisi alınamadı.</p>`;
+      }
+    }
+
     function refreshAllViews() {
       fetchReports();
       fetchFirstHalfCandidates();
       over25Section.fetchCandidates();
       bttsSection.fetchCandidates();
       fetchLeaderBottomMatches();
+      fetchSoccervistaPicks();
       fetchPredictionPerformance();
     }
 
