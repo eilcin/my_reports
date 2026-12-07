@@ -69,7 +69,12 @@
     if (p === "/api/soccervista-picks") {
       const sv = (d && d.soccervista) || [];
       const ss = (d && d.soccervista_summary) || {};
-      return json({ date, count: sv.length, picks: sv, summary: ss.day || null, summary_all: ss.all || null, by_rating: ss.by_rating || null });
+      return json({ date, count: sv.length, picks: sv, summary: ss.day || null, summary_all: ss.all || null, by_rating: ss.by_rating || null, retro: ss.retro || null, by_rating_retro: ss.by_rating_retro || null, drift: ss.drift || null });
+    }
+    if (p === "/api/combo-picks") {
+      const cb = (d && d.combo) || [];
+      const cs = (d && d.combo_summary) || {};
+      return json({ date, count: cb.length, picks: cb, summary: cs.day || null, summary_all: cs.all || null, retro: cs.retro || null });
     }
     if (p === "/api/leader-bottom-matches") {
       const lb = d && d.leader_bottom;
@@ -1073,6 +1078,15 @@
         </div>
         <div id="soccervistaContainer" class="space-y-3"></div>
       </div>
+
+      <!-- Birleşik: Zcode (>=4.5★ favori) + SoccerVista (>=9) aynı yönde. -->
+      <div class="mt-6">
+        <div class="mb-2 flex items-center gap-2">
+          <p class="text-xs font-bold uppercase tracking-wide text-slate-500">🤝 Zcode + SoccerVista</p>
+          <span class="rounded-full border border-sky-700/50 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-400">Dış kaynak</span>
+        </div>
+        <div id="comboContainer" class="space-y-3"></div>
+      </div>
     </div>
 
     <!-- Sekme 2: Backtest & Algoritma Başarısı (varsayılan gizli) -->
@@ -1900,8 +1914,13 @@
         return `<div class="flex items-center justify-between gap-2"><span class="text-slate-500">${label}</span><span class="text-right text-slate-300">${x.won} ✅ / ${x.lost} ❌ / ${x.pending} ⏳ · isabet ${hit}${roi}${imp}</span></div>`;
       };
       const br = data.by_rating ? Object.keys(data.by_rating).filter(k => data.by_rating[k].resolved > 0).map(k => `${k}/10: ${data.by_rating[k].won}/${data.by_rating[k].resolved} (%${data.by_rating[k].hit_rate_pct})`).join(" · ") : "";
-      const html = line("Bu gün (10/10)", data.summary) + line("Toplam (10/10)", data.summary_all) +
-        (br ? `<div class="text-slate-500">Puana göre isabet: ${br}</div>` : "");
+      const dd = data.drift;
+      const dr = dd && dd.checked > 0
+        ? `<div class="mt-1 text-slate-500">Puan sabitliği: ${dd.checked} maç kontrol edildi, puan değişen ${dd.rating_changed}, yön değişen ${dd.side_changed}</div>` : "";
+      const rt = data.retro && data.retro.resolved > 0
+        ? `<div class="mt-1 text-slate-600">Geçmişe dönük (maç sonrası okundu, GÜVENİLMEZ — site tahmini sonuca göre değiştirmiş olabilir): 10/10 ${data.retro.won}/${data.retro.resolved} (%${data.retro.hit_rate_pct})</div>` : "";
+      const html = line("Bu gün (10/10, maç öncesi kayıt)", data.summary) + line("Toplam (10/10, maç öncesi kayıt)", data.summary_all) +
+        (br ? `<div class="text-slate-500">Puana göre isabet (maç öncesi): ${br}</div>` : "") + dr + rt;
       return html ? `<div class="space-y-1 rounded-xl border border-sky-700/30 bg-sky-500/5 px-3 py-2 text-[11px]"><p class="font-bold text-sky-300">📊 SoccerVista seçimi kazanır (beraberlik = kaybetti)</p>${html}</div>` : "";
     }
 
@@ -1942,6 +1961,55 @@
       }
     }
 
+    function comboSummaryHtml(data) {
+      const line = (label, x) => {
+        if (!x || !x.total) return "";
+        const hit = x.hit_rate_pct === null ? "—" : `%${x.hit_rate_pct}`;
+        const roi = x.roi_pct === null || x.roi_pct === undefined ? "" : ` · ROI %${x.roi_pct}`;
+        const imp = x.avg_implied_pct ? ` · oranın ima ettiği %${x.avg_implied_pct}` : "";
+        return `<div class="flex items-center justify-between gap-2"><span class="text-slate-500">${label}</span><span class="text-right text-slate-300">${x.won} ✅ / ${x.lost} ❌ / ${x.pending} ⏳ · isabet ${hit}${roi}${imp}</span></div>`;
+      };
+      const rt = data.retro && data.retro.resolved > 0
+        ? `<div class="mt-1 text-slate-600">Geçmişe dönük (maç sonrası eşleşti, GÜVENİLMEZ): ${data.retro.won}/${data.retro.resolved} (%${data.retro.hit_rate_pct})${data.retro.roi_pct != null ? ` · ROI %${data.retro.roi_pct}` : ""}</div>` : "";
+      const html = line("Bu gün (maç öncesi kayıt)", data.summary) + line("Toplam (maç öncesi kayıt)", data.summary_all) + rt;
+      return html ? `<div class="space-y-1 rounded-xl border border-sky-700/30 bg-sky-500/5 px-3 py-2 text-[11px]"><p class="font-bold text-sky-300">📊 Zcode ≥4.5★ favori + SoccerVista ≥9 aynı yönde (Zcode oranı, 1.25 altı hariç)</p>${html}</div>` : "";
+    }
+
+    function renderComboCard(p) {
+      const team = (name, active) => `<span class="${active ? "font-bold text-sky-300" : "text-slate-300"}">${escapeHtml(name)}</span>`;
+      let status = `<span class="rounded-full border border-slate-600 bg-slate-800/60 px-2 py-0.5 text-[10px] font-bold text-slate-300">⏳ Beklemede</span>`;
+      if (p.status === "kazandi") status = `<span class="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-300">✅ Kazandı</span>`;
+      else if (p.status === "kaybetti") status = `<span class="rounded-full border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold text-rose-300">❌ Kaybetti</span>`;
+      const score = (p.home_score !== null && p.home_score !== undefined) ? `<span class="text-slate-400">Skor ${p.home_score}-${p.away_score}</span>` : "";
+      const warn = p.reliable ? "" : `<span class="text-[10px] text-slate-600">(geçmişe dönük)</span>`;
+      return `<article class="rounded-2xl border border-slate-800 bg-slate-900/60 p-3">
+        <p class="text-[10px] font-semibold uppercase tracking-wide text-slate-500">${escapeHtml(p.league || "")}</p>
+        <p class="mt-1 text-sm">${team(p.home_team, p.pick_side === "home")} <span class="text-slate-600">-</span> ${team(p.away_team, p.pick_side === "away")}</p>
+        <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+          <span class="text-slate-500">Seçim:</span><span class="font-semibold text-slate-200">${escapeHtml(p.pick_team || "")} kazanır</span>
+          <span class="text-slate-500">(SV ${p.rating}/10 · Zcode ${p.zcode_star}★)</span>
+          <span class="font-bold text-slate-200">@${Number(p.zcode_odds).toFixed(2)}</span> ${status} ${score} ${warn}
+        </div></article>`;
+    }
+
+    async function fetchComboPicks() {
+      const container = document.getElementById("comboContainer");
+      if (!container) return;
+      try {
+        const res = await fetch(`/api/combo-picks?date=${encodeURIComponent(state.date)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (!data.count) {
+          container.innerHTML = `<p class="px-1 text-xs text-slate-600">Bu tarih için birleşik seçim yok.</p>` + comboSummaryHtml(data);
+          return;
+        }
+        container.innerHTML = comboSummaryHtml(data) + data.picks.map(renderComboCard).join("") +
+          `<p class="px-1 text-[11px] text-slate-600">Dış kaynaklar (zcodesystem.com + soccervista.com). Yalnızca iki kaynağın aynı yönü seçtiği maçlar. Bahis önerisi değildir.</p>`;
+      } catch (err) {
+        container.innerHTML = `<p class="px-1 text-xs text-slate-600">Birleşik seçim verisi alınamadı.</p>`;
+      }
+    }
+
     function refreshAllViews() {
       fetchReports();
       fetchFirstHalfCandidates();
@@ -1949,6 +2017,7 @@
       bttsSection.fetchCandidates();
       fetchLeaderBottomMatches();
       fetchSoccervistaPicks();
+      fetchComboPicks();
       fetchPredictionPerformance();
     }
 
