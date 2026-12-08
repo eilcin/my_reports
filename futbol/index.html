@@ -1911,8 +1911,7 @@
         const hit = x.hit_rate_pct === null ? "—" : `%${x.hit_rate_pct}`;
         const roi = x.roi_pct === null || x.roi_pct === undefined ? "" : ` · ROI %${x.roi_pct}`;
         const imp = x.avg_implied_pct ? ` · oranın ima ettiği %${x.avg_implied_pct}` : "";
-        const b3 = x.b365 && x.b365.n ? `<div class="text-right text-slate-500">Bet365 karşılaştırma (${x.b365.n} maç): ort. oran SV ${x.b365.sv_avg_odds} / Bet365 ${x.b365.b365_avg_odds} · ROI SV %${x.b365.sv_roi_pct} / Bet365 %${x.b365.b365_roi_pct}</div>` : "";
-        return `<div class="flex items-center justify-between gap-2"><span class="text-slate-500">${label}</span><span class="text-right text-slate-300">${x.won} ✅ / ${x.lost} ❌ / ${x.pending} ⏳ · isabet ${hit}${roi}${imp}</span></div>${b3}`;
+        return `<div class="flex items-center justify-between gap-2"><span class="text-slate-500">${label}</span><span class="text-right text-slate-300">${x.won} ✅ / ${x.lost} ❌ / ${x.pending} ⏳ · isabet ${hit}${roi}${imp}</span></div>`;
       };
       const br = data.by_rating ? Object.keys(data.by_rating).filter(k => data.by_rating[k].resolved > 0).map(k => `${k}/10: ${data.by_rating[k].won}/${data.by_rating[k].resolved} (%${data.by_rating[k].hit_rate_pct})`).join(" · ") : "";
       const dd = data.drift;
