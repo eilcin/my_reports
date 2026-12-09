@@ -71,6 +71,10 @@
       const ss = (d && d.soccervista_summary) || {};
       return json({ date, count: sv.length, picks: sv, summary: ss.day || null, summary_all: ss.all || null, by_rating: ss.by_rating || null, retro: ss.retro || null, by_rating_retro: ss.by_rating_retro || null, drift: ss.drift || null });
     }
+    if (p === "/api/strong-combo") {
+      const sc = (d && d.strong_combo) || [];
+      return json({ date, count: sc.length, picks: sc, summaries: (d && d.strong_combo_summary) || {} });
+    }
     if (p === "/api/combo-picks") {
       const cb = (d && d.combo) || [];
       const cs = (d && d.combo_summary) || {};
@@ -1087,6 +1091,15 @@
         </div>
         <div id="comboContainer" class="space-y-3"></div>
       </div>
+
+      <!-- Güçlü kombinasyon: lig sırasında rakipten belirgin üstte + iyi form + rakip formu zayıf. -->
+      <div class="mt-6">
+        <div class="mb-2 flex items-center gap-2">
+          <p class="text-xs font-bold uppercase tracking-wide text-slate-500">💪 Güçlü Kombinasyon</p>
+          <span class="rounded-full border border-violet-700/50 bg-violet-500/10 px-2 py-0.5 text-[10px] font-semibold text-violet-400">Takip</span>
+        </div>
+        <div id="strongComboContainer" class="space-y-3"></div>
+      </div>
     </div>
 
     <!-- Sekme 2: Backtest & Algoritma Başarısı (varsayılan gizli) -->
@@ -2011,6 +2024,52 @@
       }
     }
 
+    function strongSummaryHtml(sm) {
+      if (!sm || !sm.all || !sm.all.total) return "";
+      const line = (label, x) => {
+        if (!x || !x.total) return "";
+        const hit = x.hit_rate_pct === null ? "—" : `%${x.hit_rate_pct}`;
+        const roi = x.roi_pct == null ? "" : ` · ROI %${x.roi_pct}`;
+        const imp = x.avg_implied_pct ? ` · oranın ima ettiği %${x.avg_implied_pct}` : "";
+        return `<div class="flex items-center justify-between gap-2"><span class="text-slate-500">${label}</span><span class="text-right text-slate-300">${x.won} ✅ / ${x.lost} ❌ / ${x.pending} ⏳ · isabet ${hit}${roi}${imp}</span></div>`;
+      };
+      return `<div class="space-y-1 rounded-xl border border-violet-700/30 bg-violet-500/5 px-3 py-2 text-[11px]">
+        <p class="font-bold text-violet-300">📊 Sıra farkı ≥%30 · form ≥11/15 · rakip form ≤7 (geçmişte %60 kazanma; ev %69, dep. %53)</p>
+        ${line("Bu gün", sm.day)}${line("Toplam", sm.all)}${line("Oran başabaşın üstünde (ev ≥1.45, dep. ≥1.90)", sm.value)}${line("Oran başabaşın altında", sm.no_value)}${line("Ev", sm.home)}${line("Deplasman", sm.away)}</div>`;
+    }
+
+    function renderStrongCard(p) {
+      const t = (name, active) => `<span class="${active ? "font-bold text-violet-300" : "text-slate-300"}">${escapeHtml(name)}</span>`;
+      let status = `<span class="rounded-full border border-slate-600 bg-slate-800/60 px-2 py-0.5 text-[10px] font-bold text-slate-300">⏳ Beklemede</span>`;
+      if (p.status === "kazandi") status = `<span class="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-300">✅ Kazandı</span>`;
+      else if (p.status === "kaybetti") status = `<span class="rounded-full border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold text-rose-300">❌ Kaybetti</span>`;
+      const score = (p.home_score !== null && p.home_score !== undefined) ? `<span class="text-slate-400">Skor ${p.home_score}-${p.away_score}</span>` : "";
+      const odds = p.odds ? `<span class="font-bold ${p.value ? "text-emerald-300" : "text-slate-300"}">@${Number(p.odds).toFixed(2)}${p.value ? " ✔" : ""}</span><span class="text-slate-600">(başabaş ${p.breakeven.toFixed(2)})</span>` : `<span class="text-slate-600">oran yok</span>`;
+      return `<article class="rounded-2xl border border-slate-800 bg-slate-900/60 p-3">
+        <p class="text-sm">${t(p.home_team, p.side === "home")} <span class="text-slate-600">-</span> ${t(p.away_team, p.side === "away")}</p>
+        <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+          <span class="text-slate-500">Seçim:</span><span class="font-semibold text-slate-200">${escapeHtml(p.team)} kazanır</span>
+          <span class="text-slate-500">Sıra ${p.rank_x}. / ${p.rank_o}. (${p.n_teams}) · Form ${p.form_x} / ${p.form_o}</span>
+          ${odds} ${status} ${score}
+        </div></article>`;
+    }
+
+    async function fetchStrongCombo() {
+      const container = document.getElementById("strongComboContainer");
+      if (!container) return;
+      try {
+        const res = await fetch(`/api/strong-combo?date=${encodeURIComponent(state.date)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const head = strongSummaryHtml(data.summaries);
+        if (!data.count) { container.innerHTML = `<p class="px-1 text-xs text-slate-600">Bu tarih için güçlü kombinasyon maçı yok.</p>` + head; return; }
+        container.innerHTML = head + data.picks.map(renderStrongCard).join("") +
+          `<p class="px-1 text-[11px] text-slate-600">Sıralama bizim sonuç verimizden hesaplanır (resmî tablo değil). Oran: Bet365 (API-Football). Takip amaçlıdır, bahis önerisi değildir.</p>`;
+      } catch (err) {
+        container.innerHTML = `<p class="px-1 text-xs text-slate-600">Güçlü kombinasyon verisi alınamadı.</p>`;
+      }
+    }
+
     function refreshAllViews() {
       fetchReports();
       fetchFirstHalfCandidates();
@@ -2019,6 +2078,7 @@
       fetchLeaderBottomMatches();
       fetchSoccervistaPicks();
       fetchComboPicks();
+      fetchStrongCombo();
       fetchPredictionPerformance();
     }
 
